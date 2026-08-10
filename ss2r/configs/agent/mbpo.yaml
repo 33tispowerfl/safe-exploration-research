@@ -4,6 +4,7 @@ defaults:
   - propagation: null
   - data_collection: step
   - penalizer: null
+  - uncertainty: baseline
 
 name: mbpo
 learning_rate: 3e-4

@@ -1,0 +1,30 @@
+# @package _global_
+# Structural CPU smoke test. The null W&B ID means this is not a scientific run.
+defaults:
+  - cartpole_swingup_mbpo_sooper_uncertainty_common
+  - _self_
+
+writers:
+  - jsonl
+  - stderr
+
+training:
+  num_timesteps: 96
+  episode_length: 32
+  action_repeat: 1
+  num_envs: 1
+  num_eval_envs: 2
+  num_eval_episodes: 1
+  num_evals: 2
+  wandb_id: null
+  store_checkpoint: false
+  render: false
+
+agent:
+  batch_size: 8
+  sac_batch_size: 8
+  min_replay_size: 32
+  max_replay_size: 1024
+  model_grad_updates_per_step: 1
+  critic_grad_updates_per_step: 1
+  num_model_rollouts: 4

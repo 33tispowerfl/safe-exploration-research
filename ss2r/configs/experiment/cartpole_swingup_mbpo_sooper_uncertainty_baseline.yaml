@@ -1,0 +1,10 @@
+# @package _global_
+defaults:
+  - cartpole_swingup_mbpo_sooper_uncertainty_common
+  - override /agent/uncertainty: baseline
+  - _self_
+
+agent:
+  uncertainty:
+    oracle_state_index: 0
+    oracle_constraint_bound: ${environment.task_params.slider_position_bound}

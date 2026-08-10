@@ -39,6 +39,7 @@ def get_train_fn(cfg, checkpoint_path, restore_checkpoint_path):
             "value_privileged",
             "policy_privileged",
             "wandb_id",
+            "prior_wandb_entity",
             "hard_resets",
             "nonepisodic",
             "action_delay",
@@ -47,6 +48,7 @@ def get_train_fn(cfg, checkpoint_path, restore_checkpoint_path):
     policy_hidden_layer_sizes = agent_cfg.pop("policy_hidden_layer_sizes")
     value_hidden_layer_sizes = agent_cfg.pop("value_hidden_layer_sizes")
     model_hidden_layer_sizes = agent_cfg.pop("model_hidden_layer_sizes")
+    uncertainty_config = dict(agent_cfg.pop("uncertainty"))
     activation = getattr(jnn, agent_cfg.pop("activation"))
     del agent_cfg["name"]
     if "cost_robustness" in agent_cfg:
@@ -104,6 +106,7 @@ def get_train_fn(cfg, checkpoint_path, restore_checkpoint_path):
         penalizer_params=penalizer_params,
         get_experience_fn=data_collection,
         make_training_step_fn=training_step_fn,
+        uncertainty_config=uncertainty_config,
         restore_checkpoint_path=restore_checkpoint_path,
     )
     return train_fn

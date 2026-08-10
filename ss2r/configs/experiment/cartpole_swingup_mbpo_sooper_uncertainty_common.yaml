@@ -1,0 +1,12 @@
+# @package _global_
+# Shared full-horizon settings. Method files only override agent/uncertainty.
+defaults:
+  - cartpole_swingup_mbpo_sooper
+  - _self_
+
+wandb:
+  group: cartpole-sooper-uncertainty
+
+training:
+  render: false
+  prior_wandb_entity: manuelwendl-eth-z-rich

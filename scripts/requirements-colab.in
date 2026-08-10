@@ -1,0 +1,18 @@
+# Direct dependencies from the frozen baseline plus test/analysis utilities.
+numpy==1.26.4
+scipy==1.14.1
+mujoco==3.3.0
+mujoco-mjx==3.2.7
+jax[cuda12]==0.4.34
+hydra-core==1.3.2
+hydra-submitit-launcher==1.2.0
+tabulate==0.9.0
+nvidia-cublas-cu12==12.9.0.13
+nvidia-cuda-nvrtc-cu12==12.9.86
+moviepy==1.0.3
+imageio==2.37.0
+matplotlib==3.10.3
+wandb==0.16.4
+pytest==8.3.5
+brax @ git+https://github.com/Andrew-Luo1/brax.git@aeda2a4269fa05fe17d3e678f15f11e7d01323a7
+playground @ git+https://github.com/Andrew-Luo1/mujoco_playground_new.git@179d98010a8320b42048be53bddac6b678e842b8

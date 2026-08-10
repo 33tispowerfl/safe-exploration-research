@@ -124,7 +124,9 @@ def make_sooper_filter_fn(
             else:
                 raise ValueError("QC network is not defined, cannot do shielding.")
             accumulated_cost = observations["cumulative_cost"][..., 0]
-            expected_total_cost = accumulated_cost + scaling_fn(qc)
+            scaled_qc = scaling_fn(qc)
+            remaining_budget = safety_budget - accumulated_cost
+            expected_total_cost = accumulated_cost + scaled_qc
             backup_action = backup_policy(observations, key_sample)[0]
             safe = expected_total_cost[..., None] < safety_budget
             safe_action = jnp.where(
@@ -132,6 +134,7 @@ def make_sooper_filter_fn(
                 behavioral_action,
                 backup_action,
             )
+            safety_margin = safety_budget - expected_total_cost
             extras = {
                 "intervention": 1 - safe[..., 0].astype(jnp.float32),
                 "policy_distance": jnp.linalg.norm(mode_a - safe_action, axis=-1),
@@ -142,6 +145,19 @@ def make_sooper_filter_fn(
                 "cumulative_cost": accumulated_cost,
                 "expected_total_cost": expected_total_cost,
                 "q_c": qc,
+                "scaled_q_c": scaled_qc,
+                "remaining_budget": remaining_budget,
+                "safety_margin": safety_margin,
+                "abs_safety_margin": jnp.abs(safety_margin),
+                "behavior_action_mean": behavioral_action.mean(axis=-1),
+                "executed_action_mean": safe_action.mean(axis=-1),
+                "behavior_action_l2": jnp.linalg.norm(behavioral_action, axis=-1),
+                "executed_action_l2": jnp.linalg.norm(safe_action, axis=-1),
+                "action_delta_l2": jnp.linalg.norm(
+                    behavioral_action - safe_action, axis=-1
+                ),
+                "behavior_action_sq_mean": jnp.square(behavioral_action).mean(axis=-1),
+                "executed_action_sq_mean": jnp.square(safe_action).mean(axis=-1),
             }
             return safe_action, extras
 

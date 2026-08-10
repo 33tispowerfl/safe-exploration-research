@@ -27,9 +27,75 @@ from brax.training.types import Params, PRNGKey
 
 from ss2r.algorithms.mbpo.networks import MBPONetworks
 from ss2r.algorithms.penalizers import Penalizer
-from ss2r.algorithms.sac.q_transforms import QTransformation
+from ss2r.algorithms.sac.q_transforms import PessimisticCostUpdate, QTransformation
 
 Transition: TypeAlias = types.Transition
+
+
+def make_cost_target_diagnostics(
+    mbpo_network: MBPONetworks,
+    cost_scaling: float,
+    safety_discounting: float,
+):
+    """Builds sampled diagnostics for the cost target's min clipping stage."""
+    policy_network = mbpo_network.policy_network
+    qc_network = mbpo_network.qc_network
+    parametric_action_distribution = mbpo_network.parametric_action_distribution
+
+    def diagnostics(
+        policy_params: Params,
+        normalizer_params: Any,
+        target_q_params: Params,
+        transitions: Transition,
+        key: PRNGKey,
+        target_q_fn: QTransformation,
+    ) -> dict[str, jax.Array]:
+        zero = jnp.zeros(())
+        if not isinstance(target_q_fn, PessimisticCostUpdate):
+            return {
+                "cost_target_clipping_rate": zero,
+                "cost_target_clip_gap": zero,
+                "cost_target_unclipped": zero,
+                "cost_target_previous": zero,
+                "cost_target_selected": zero,
+            }
+        if qc_network is None:
+            raise ValueError("Cost target diagnostics require a cost Q network.")
+
+        policy_key, _ = jax.random.split(key)
+        next_dist_params = policy_network.apply(
+            normalizer_params, policy_params, transitions.next_observation
+        )
+        next_action = parametric_action_distribution.sample_no_postprocessing(
+            next_dist_params, policy_key
+        )
+        next_action = parametric_action_distribution.postprocess(next_action)
+        next_q = qc_network.apply(
+            normalizer_params,
+            target_q_params,
+            transitions.next_observation,
+            next_action,
+        )
+        next_v = next_q.mean(axis=-1)
+        cost = transitions.extras["state_extras"]["cost"]
+        unclipped = cost * cost_scaling + safety_discounting * next_v
+        previous = qc_network.apply(
+            normalizer_params,
+            target_q_params,
+            transitions.observation,
+            transitions.action,
+        ).mean(axis=-1)
+        selected = jnp.minimum(unclipped, previous)
+        clip_gap = jnp.maximum(unclipped - previous, 0.0)
+        return {
+            "cost_target_clipping_rate": jnp.mean(unclipped > previous),
+            "cost_target_clip_gap": clip_gap.mean(),
+            "cost_target_unclipped": unclipped.mean(),
+            "cost_target_previous": previous.mean(),
+            "cost_target_selected": selected.mean(),
+        }
+
+    return diagnostics
 
 
 def make_losses(

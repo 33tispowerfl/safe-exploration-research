@@ -9,6 +9,7 @@ from brax.training.types import Policy, PRNGKey
 
 from ss2r.algorithms.mbpo.model_env import ModelBasedEnv
 from ss2r.algorithms.mbpo.types import TrainingState, TrainingStepFn
+from ss2r.algorithms.mbpo.uncertainty import select_uncertainty
 from ss2r.algorithms.sac.types import (
     Metrics,
     ReplayBufferState,
@@ -35,6 +36,7 @@ def make_on_policy_training_step(
     min_alpha,
     reward_q_transform,
     cost_q_transform,
+    cost_target_diagnostics,
     model_grad_updates_per_step,
     critic_grad_updates_per_step,
     extra_fields,
@@ -54,6 +56,7 @@ def make_on_policy_training_step(
     safety_filter,
     offline,
     pure_exploration_steps,
+    uncertainty_config,
 ) -> TrainingStepFn:
     def critic_sgd_step(
         carry: Tuple[TrainingState, PRNGKey], transitions: Transition
@@ -304,23 +307,32 @@ def make_on_policy_training_step(
         backup_action, _ = planning_env.backup_policy_fn(
             transitions.observation, jax.random.PRNGKey(0)
         )
-        disagreement = (
-            next_obs_pred.std(axis=0).mean(-1)
-            if isinstance(next_obs_pred, jax.Array)
-            else next_obs_pred["state"].std(axis=0).mean(-1)
+        reward_uncertainty, cost_uncertainty, uncertainty_metrics = select_uncertainty(
+            next_obs_pred, cost, uncertainty_config
         )
-        new_reward = reward.mean(0) + disagreement * optimism
+        predicted_reward = reward.mean(0)
+        optimistic_reward_bonus = reward_uncertainty * optimism
+        new_reward = predicted_reward + optimistic_reward_bonus
         if pure_exploration_steps is not None:
             new_reward = jnp.where(
                 training_step < pure_exploration_steps,
-                disagreement * optimism,
+                optimistic_reward_bonus,
                 new_reward,
             )
         discount = transitions.discount
-        metrics = {"disagreement": disagreement}
+        metrics = {
+            **uncertainty_metrics,
+            "optimistic_reward_bonus": optimistic_reward_bonus,
+            "predicted_reward": predicted_reward,
+        }
         if safe:
-            cost = cost.mean(0) + disagreement * pessimism
+            predicted_cost = cost.mean(0)
+            pessimistic_cost_bonus = cost_uncertainty * pessimism
+            cost = predicted_cost + pessimistic_cost_bonus
             transitions.extras["state_extras"]["cost"] = cost
+            metrics["pessimistic_cost_bonus"] = pessimistic_cost_bonus
+            metrics["predicted_cost"] = predicted_cost
+            metrics["relabeled_cost"] = cost
             if (planning_env.qc_network is not None) and use_termination:
                 if safety_filter == "sooper":
                     qc_pred = planning_env.qc_network.apply(
@@ -370,6 +382,7 @@ def make_on_policy_training_step(
                     new_reward = jnp.where(
                         discount, new_reward, jnp.zeros_like(new_reward)
                     )
+        metrics["relabeled_reward"] = new_reward
         next_obs_pred = jax.tree_map(lambda x: x.mean(0), next_obs_pred)
         return Transition(
             observation=transitions.observation,
@@ -431,9 +444,9 @@ def make_on_policy_training_step(
         num_real_transitions = int(
             model_transitions.reward.shape[0] * (1 - model_to_real_data_ratio)
         )
-        assert (
-            num_real_transitions <= transitions.reward.shape[0]
-        ), "More model minibatches than real minibatches"
+        assert num_real_transitions <= transitions.reward.shape[0], (
+            "More model minibatches than real minibatches"
+        )
         if num_real_transitions >= 1:
             transitions = jax.tree_util.tree_map(
                 lambda x, y: x.at[:num_real_transitions].set(y[:num_real_transitions]),
@@ -449,6 +462,18 @@ def make_on_policy_training_step(
         transitions, more_metrics = relabel_transitions(
             planning_env, transitions, training_state.env_steps
         )
+        target_metrics = {}
+        if safe and safety_filter is not None:
+            first_critic_batch = jax.tree_util.tree_map(lambda x: x[0], transitions)
+            _, target_diagnostic_key = jax.random.split(training_key)
+            target_metrics = cost_target_diagnostics(
+                training_state.backup_policy_params,
+                training_state.normalizer_params,
+                training_state.backup_target_qc_params,
+                first_critic_batch,
+                target_diagnostic_key,
+                cost_q_transform,
+            )
         (training_state, _), critic_metrics = jax.lax.scan(
             critic_sgd_step, (training_state, training_key), transitions
         )
@@ -465,7 +490,12 @@ def make_on_policy_training_step(
             transitions,
             length=num_actor_updates,
         )
-        metrics = {**model_metrics, **critic_metrics, **actor_metrics}
+        metrics = {
+            **model_metrics,
+            **critic_metrics,
+            **actor_metrics,
+            **target_metrics,
+        }
         metrics["buffer_current_size"] = model_replay_buffer.size(model_buffer_state)
         metrics |= env_state.metrics
         metrics |= more_metrics

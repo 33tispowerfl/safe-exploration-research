@@ -216,6 +216,7 @@ def train(
     target_entropy: float | None = None,
     pure_exploration_steps: int | None = None,
     override_actions: bool = True,
+    uncertainty_config: Mapping[str, Any] | None = None,
 ):
     if min_replay_size >= num_timesteps:
         raise ValueError(
@@ -304,6 +305,22 @@ def train(
             "expected_total_cost": jnp.zeros(()),
             "q_c": jnp.zeros(()),
         }
+        if safety_filter == "sooper":
+            extras["policy_extras"].update(
+                {
+                    "scaled_q_c": jnp.zeros(()),
+                    "remaining_budget": jnp.zeros(()),
+                    "safety_margin": jnp.zeros(()),
+                    "abs_safety_margin": jnp.zeros(()),
+                    "behavior_action_mean": jnp.zeros(()),
+                    "executed_action_mean": jnp.zeros(()),
+                    "behavior_action_l2": jnp.zeros(()),
+                    "executed_action_l2": jnp.zeros(()),
+                    "action_delta_l2": jnp.zeros(()),
+                    "behavior_action_sq_mean": jnp.zeros(()),
+                    "executed_action_sq_mean": jnp.zeros(()),
+                }
+            )
         if safety_filter == "nonepisodic":
             extras["policy_extras"]["behavior_action"] = dummy_action  # type: ignore
 
@@ -477,6 +494,11 @@ def train(
         normalize_fn=normalize_fn,
         target_entropy=target_entropy,
     )
+    cost_target_diagnostics = mbpo_losses.make_cost_target_diagnostics(
+        mbpo_network=mbpo_network,
+        cost_scaling=cost_scaling,
+        safety_discounting=safety_discounting,
+    )
     alpha_update = (
         gradients.gradient_update_fn(  # pytype: disable=wrong-arg-types  # jax-ndarray
             alpha_loss, alpha_optimizer, pmap_axis_name=None
@@ -540,6 +562,7 @@ def train(
             min_alpha,
             reward_q_transform,
             cost_q_transform,
+            cost_target_diagnostics,
             model_grad_updates_per_step,
             critic_grad_updates_per_step,
             extra_fields,
@@ -559,6 +582,7 @@ def train(
             safety_filter,
             offline,
             pure_exploration_steps,
+            uncertainty_config or {"name": "baseline"},
         )
     elif make_training_step_fn == make_non_episodic_training_step:
         training_step = make_training_step_fn(

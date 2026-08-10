@@ -67,18 +67,45 @@ class InterventionConstraintEvalWrapper(EvalWrapper):
             "cost", jnp.zeros_like(reset_state.reward)
         )
         reset_state.metrics["intervention"] = jnp.zeros_like(reset_state.reward)
+        summed_diagnostics = (
+            "safety_margin",
+            "abs_safety_margin",
+            "behavior_action_mean",
+            "executed_action_mean",
+            "behavior_action_l2",
+            "executed_action_l2",
+            "action_delta_l2",
+            "behavior_action_sq_mean",
+            "executed_action_sq_mean",
+        )
+        for name in summed_diagnostics:
+            reset_state.metrics[name] = jnp.zeros_like(reset_state.reward)
         episode_metrics = jax.tree_util.tree_map(jnp.zeros_like, reset_state.metrics)
         episode_metrics["max_policy_distance"] = jnp.zeros_like(reset_state.reward)
         episode_metrics["max_safety_gap"] = jnp.zeros_like(reset_state.reward)
         episode_metrics["max_expected_total_cost"] = jnp.zeros_like(reset_state.reward)
         episode_metrics["max_cumulative_cost"] = jnp.zeros_like(reset_state.reward)
         episode_metrics["max_q_c"] = jnp.zeros_like(reset_state.reward)
+        episode_metrics["max_scaled_q_c"] = jnp.zeros_like(reset_state.reward)
+        episode_metrics["min_remaining_budget"] = jnp.full_like(
+            reset_state.reward, jnp.inf
+        )
+        episode_metrics["min_safety_margin"] = jnp.full_like(
+            reset_state.reward, jnp.inf
+        )
+        episode_metrics["min_abs_safety_margin"] = jnp.full_like(
+            reset_state.reward, jnp.inf
+        )
         reset_state.info["intervention"] = jnp.zeros_like(reset_state.reward)
         reset_state.info["policy_distance"] = jnp.zeros_like(reset_state.reward)
         reset_state.info["safety_gap"] = jnp.zeros_like(reset_state.reward)
         reset_state.info["expected_total_cost"] = jnp.zeros_like(reset_state.reward)
         reset_state.info["cumulative_cost"] = jnp.zeros_like(reset_state.reward)
         reset_state.info["q_c"] = jnp.zeros_like(reset_state.reward)
+        reset_state.info["scaled_q_c"] = jnp.zeros_like(reset_state.reward)
+        reset_state.info["remaining_budget"] = jnp.zeros_like(reset_state.reward)
+        for name in summed_diagnostics:
+            reset_state.info[name] = jnp.zeros_like(reset_state.reward)
         eval_metrics = EvalMetrics(
             episode_metrics=episode_metrics,
             active_episodes=jnp.ones_like(reset_state.reward),
@@ -98,6 +125,19 @@ class InterventionConstraintEvalWrapper(EvalWrapper):
         nstate.metrics["intervention"] = nstate.info.get(
             "intervention", jnp.zeros_like(nstate.reward)
         )
+        summed_diagnostics = (
+            "safety_margin",
+            "abs_safety_margin",
+            "behavior_action_mean",
+            "executed_action_mean",
+            "behavior_action_l2",
+            "executed_action_l2",
+            "action_delta_l2",
+            "behavior_action_sq_mean",
+            "executed_action_sq_mean",
+        )
+        for name in summed_diagnostics:
+            nstate.metrics[name] = nstate.info.get(name, jnp.zeros_like(nstate.reward))
         episode_steps = jnp.where(
             state_metrics.active_episodes,
             nstate.info.get("steps", jnp.zeros_like(state_metrics.episode_steps)),
@@ -111,10 +151,24 @@ class InterventionConstraintEvalWrapper(EvalWrapper):
                 "max_expected_total_cost",
                 "max_cumulative_cost",
                 "max_q_c",
+                "max_scaled_q_c",
             ]:
                 episode_metrics[k] = jnp.maximum(
                     nstate.info.get(k.strip("max_"), jnp.zeros_like(nstate.reward))
                     * state_metrics.active_episodes,
+                    v,
+                )
+            elif k in [
+                "min_safety_margin",
+                "min_abs_safety_margin",
+                "min_remaining_budget",
+            ]:
+                value = nstate.info.get(
+                    k.removeprefix("min_"), jnp.full_like(nstate.reward, jnp.inf)
+                )
+                episode_metrics[k] = jnp.where(
+                    state_metrics.active_episodes,
+                    jnp.minimum(value, v),
                     v,
                 )
             else:
@@ -281,16 +335,16 @@ class InterventionConstraintsEvaluator(ConstraintsEvaluator):
         safe = np.where(constraint < self.budget, 1.0, 0.0)
         eval_state.info["eval_metrics"].episode_metrics["cost"] = constraint
         eval_state.info["eval_metrics"].episode_metrics["intervention"] = intervention
-        eval_state.info["eval_metrics"].episode_metrics[
-            "max_policy_distance"
-        ] = policy_distance
+        eval_state.info["eval_metrics"].episode_metrics["max_policy_distance"] = (
+            policy_distance
+        )
         eval_state.info["eval_metrics"].episode_metrics["max_safety_gap"] = safety_gap
-        eval_state.info["eval_metrics"].episode_metrics[
-            "max_expected_total_cost"
-        ] = expected_total_cost
-        eval_state.info["eval_metrics"].episode_metrics[
-            "max_cumulative_cost"
-        ] = cumulative_cost
+        eval_state.info["eval_metrics"].episode_metrics["max_expected_total_cost"] = (
+            expected_total_cost
+        )
+        eval_state.info["eval_metrics"].episode_metrics["max_cumulative_cost"] = (
+            cumulative_cost
+        )
         eval_state.info["eval_metrics"].episode_metrics["max_q_c"] = q_c
         eval_state.info["eval_metrics"].episode_metrics["safe"] = safe
         eval_metrics = eval_state.info["eval_metrics"]

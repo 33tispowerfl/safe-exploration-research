@@ -52,8 +52,9 @@ def _validate_madrona_args(
 
 def get_train_fn(cfg):
     if cfg.training.wandb_id:
+        prior_wandb_entity = cfg.training.get("prior_wandb_entity") or cfg.wandb.entity
         restore_checkpoint_path = get_wandb_checkpoint(
-            cfg.training.wandb_id, cfg.wandb.entity
+            cfg.training.wandb_id, prior_wandb_entity
         )
     else:
         restore_checkpoint_path = None
